@@ -21,8 +21,8 @@ DRY_RUN="${DRY_RUN:-0}"
 OBD_HOST="${OBD_HOST:-}"
 OBD_PORT="${OBD_PORT:-35000}"
 
-# Optional: Set PROM_EXPORTER_URL="http://127.0.0.1:9100/metrics" in .grafana.env
-PROM_EXPORTER_URL="${PROM_EXPORTER_URL:-}"
+# Local node_exporter metrics endpoint (override with PROM_EXPORTER_URL in .grafana.env)
+PROM_EXPORTER_URL="${PROM_EXPORTER_URL:-http://localhost:9100/metrics}"
 
 log() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') $*" | tee -a "$LOG_FILE"
