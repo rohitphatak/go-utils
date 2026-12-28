@@ -23,6 +23,14 @@ OBD_PORT="${OBD_PORT:-35000}"
 
 # Local node_exporter metrics endpoint (override with PROM_EXPORTER_URL in .grafana.env)
 PROM_EXPORTER_URL="${PROM_EXPORTER_URL:-http://localhost:9100/metrics}"
+METRIC_SOURCE="${METRIC_SOURCE:-push_metrics_v1}"
+
+# Escape special characters for use as an InfluxDB tag value.
+source_tag="$METRIC_SOURCE"
+source_tag=${source_tag//\\/\\\\}
+source_tag=${source_tag//,/\,}
+source_tag=${source_tag// /\\ }
+source_tag=${source_tag//=/\\=}
 
 log() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') $*" | tee -a "$LOG_FILE"
@@ -151,14 +159,14 @@ fi
 
 # Build primary headunit measurement line if fields were collected
 if [ -n "$fields" ]; then
-  payload_lines="headunit,host=${HOST} ${fields} ${ts}"
+  payload_lines="headunit,host=${HOST},source=${source_tag} ${fields} ${ts}"
 fi
 
 # --- 8. Scrape ALL Metrics from Local Prometheus Exporter ---
 if [ -n "$PROM_EXPORTER_URL" ]; then
   prom_data=$(curl -sf -m 5 "$PROM_EXPORTER_URL" 2>/dev/null)
   if [ -n "$prom_data" ]; then
-    prom_lines=$(echo "$prom_data" | awk -v host="$HOST" -v ts="$ts" '
+    prom_lines=$(echo "$prom_data" | awk -v host="$HOST" -v source="$source_tag" -v ts="$ts" '
       /^#/ || NF < 2 { next }
       {
         # Split line into metric_with_labels and value (handles spaces inside quoted labels)
@@ -190,7 +198,7 @@ if [ -n "$PROM_EXPORTER_URL" ]; then
             gsub(/,/, "\\,", v)
             gsub(/ /, "\\ ", v)
             gsub(/=/, "\\=", v)
-            if (length(v) > 0 && k != "host") {
+            if (length(v) > 0 && k != "host" && k != "source") {
               tags = tags "," k "=" v
             }
             label_str = substr(label_str, RSTART + RLENGTH)
@@ -206,7 +214,7 @@ if [ -n "$PROM_EXPORTER_URL" ]; then
         if (val !~ /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/) next
         if (raw_name == "") next
 
-        printf "%s,host=%s%s value=%s %s\n", raw_name, host, tags, val, ts
+        printf "%s,host=%s,source=%s%s value=%s %s\n", raw_name, host, source, tags, val, ts
       }
     ')
     if [ -n "$prom_lines" ]; then
