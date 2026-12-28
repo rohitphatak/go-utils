@@ -13,6 +13,8 @@ HOST="${HOST:-headunit}"
 BUF="${BUF:-$HOME/.metrics_buffer}"
 LOG_FILE="${LOG_FILE:-$HOME/.push_metrics.log}"
 MAX_LOG_LINES="${MAX_LOG_LINES:-2000}"
+LOG_MAX_BYTES="${LOG_MAX_BYTES:-1048576}"
+LOG_ROTATIONS="${LOG_ROTATIONS:-5}"
 DISK_PATH="${DISK_PATH:-/data}"
 MAX_LINES="${MAX_LINES:-50000}"
 DRY_RUN="${DRY_RUN:-0}"
@@ -32,8 +34,32 @@ source_tag=${source_tag//,/\,}
 source_tag=${source_tag// /\\ }
 source_tag=${source_tag//=/\\=}
 
+rotate_log() {
+  [ -f "$LOG_FILE" ] || return 0
+  [ "$LOG_ROTATIONS" -gt 0 ] 2>/dev/null || return 0
+  [ "$LOG_MAX_BYTES" -gt 0 ] 2>/dev/null || return 0
+
+  local log_bytes
+  log_bytes=$(wc -c < "$LOG_FILE" 2>/dev/null | tr -d ' ')
+  [ "$log_bytes" -ge "$LOG_MAX_BYTES" ] 2>/dev/null || return 0
+
+  local i=$((LOG_ROTATIONS - 1))
+  rm -f "${LOG_FILE}.${LOG_ROTATIONS}"
+  while [ "$i" -ge 1 ]; do
+    [ -f "${LOG_FILE}.${i}" ] && mv -f "${LOG_FILE}.${i}" "${LOG_FILE}.$((i + 1))"
+    i=$((i - 1))
+  done
+  mv -f "$LOG_FILE" "$LOG_FILE.1"
+  : > "$LOG_FILE"
+}
+
 log() {
+  rotate_log
   echo "$(date '+%Y-%m-%d %H:%M:%S') $*" | tee -a "$LOG_FILE"
+
+  if [ "$MAX_LOG_LINES" -gt 0 ] 2>/dev/null && [ -f "$LOG_FILE" ]; then
+    tail -n "$MAX_LOG_LINES" "$LOG_FILE" > "${LOG_FILE}.tmp" && mv "${LOG_FILE}.tmp" "$LOG_FILE"
+  fi
 }
 
 add_field() {
@@ -258,5 +284,3 @@ else
   log "ERROR: Push failed (curl_exit=$curl_exit, http_code=$http_code, err=$curl_err, resp=$resp_body)"
   exit 1
 fi
-
-tail -n "$MAX_LOG_LINES" "$LOG_FILE" > "$LOG_FILE.tmp" && mv "$LOG_FILE.tmp" "$LOG_FILE"
