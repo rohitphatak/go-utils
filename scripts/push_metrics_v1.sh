@@ -10,6 +10,7 @@ URL="${URL:-https://prometheus-prod-43-prod-ap-south-1.grafana.net/api/v1/push/i
 GC_USER="${GC_USER:-<INSTANCE_ID>}"
 GC_TOKEN="${GC_TOKEN:-<API_TOKEN>}"
 HOST="${HOST:-headunit}"
+INSTANCE="${INSTANCE:-car}"
 BUF="${BUF:-$HOME/.metrics_buffer}"
 LOG_FILE="${LOG_FILE:-$HOME/.push_metrics.log}"
 MAX_LOG_LINES="${MAX_LOG_LINES:-2000}"
@@ -33,6 +34,12 @@ source_tag=${source_tag//\\/\\\\}
 source_tag=${source_tag//,/\,}
 source_tag=${source_tag// /\\ }
 source_tag=${source_tag//=/\\=}
+
+instance_tag="$INSTANCE"
+instance_tag=${instance_tag//\\/\\\\}
+instance_tag=${instance_tag//,/\,}
+instance_tag=${instance_tag// /\\ }
+instance_tag=${instance_tag//=/\\=}
 
 rotate_log() {
   [ -f "$LOG_FILE" ] || return 0
@@ -185,14 +192,14 @@ fi
 
 # Build primary headunit measurement line if fields were collected
 if [ -n "$fields" ]; then
-  payload_lines="headunit,host=${HOST},source=${source_tag} ${fields} ${ts}"
+  payload_lines="headunit,host=${HOST},source=${source_tag},instance=${instance_tag} ${fields} ${ts}"
 fi
 
 # --- 8. Scrape ALL Metrics from Local Prometheus Exporter ---
 if [ -n "$PROM_EXPORTER_URL" ]; then
   prom_data=$(curl -sf -m 5 "$PROM_EXPORTER_URL" 2>/dev/null)
   if [ -n "$prom_data" ]; then
-    prom_lines=$(echo "$prom_data" | awk -v host="$HOST" -v source="$source_tag" -v ts="$ts" '
+    prom_lines=$(echo "$prom_data" | awk -v host="$HOST" -v source="$source_tag" -v instance="$instance_tag" -v ts="$ts" '
       /^#/ || NF < 2 { next }
       {
         # Split line into metric_with_labels and value (handles spaces inside quoted labels)
@@ -224,7 +231,7 @@ if [ -n "$PROM_EXPORTER_URL" ]; then
             gsub(/,/, "\\,", v)
             gsub(/ /, "\\ ", v)
             gsub(/=/, "\\=", v)
-            if (length(v) > 0 && k != "host" && k != "source") {
+            if (length(v) > 0 && k != "host" && k != "source" && k != "instance") {
               tags = tags "," k "=" v
             }
             label_str = substr(label_str, RSTART + RLENGTH)
@@ -240,7 +247,7 @@ if [ -n "$PROM_EXPORTER_URL" ]; then
         if (val !~ /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/) next
         if (raw_name == "") next
 
-        printf "%s,host=%s,source=%s%s value=%s %s\n", raw_name, host, source, tags, val, ts
+        printf "%s,host=%s,source=%s,instance=%s%s value=%s %s\n", raw_name, host, source, instance, tags, val, ts
       }
     ')
     if [ -n "$prom_lines" ]; then
